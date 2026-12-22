@@ -33,12 +33,20 @@ header p{margin:4px 0 0;font-size:12px;color:#c3c8ce;line-height:1.8}
 .ctl .stk{flex:0 0 92px}
 .ctl button{height:42px;padding:0 16px;border-radius:10px;background:var(--green);color:#fff;font-weight:700;font-family:inherit;border:0;font-size:14px;flex:none}
 .ctl button[disabled]{background:#c9cdd3}
+.ctl button.del{background:#fff;color:var(--warn);border:1px solid var(--line);width:44px;padding:0}
 .err{color:var(--warn);font-size:12px;margin-top:6px;display:none}
 .err.show{display:block}
 .bottom{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
 .bottom button{width:100%;height:48px;border:0;border-radius:12px;background:var(--dark);color:#fff;font-weight:800;font-size:15px;font-family:inherit}
 .bottom button[disabled]{background:#c9cdd3}
 .empty{text-align:center;color:var(--muted);padding:40px 0;font-size:14px}
+.lbl{font-size:12px;color:var(--muted);margin:10px 0 4px}
+.cat{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.cat .in{flex:1;min-width:0}
+.cat button{height:42px;min-width:42px;border-radius:10px;border:1px solid var(--line);background:#fff;font-family:inherit;font-size:15px;flex:none}
+.cat .del{color:var(--warn)}
+.sec{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.ghost{height:42px;padding:0 14px;border-radius:10px;border:1px dashed var(--green);background:#fff;color:var(--green);font-weight:700;font-family:inherit;font-size:14px;width:100%;margin-top:6px}
 .toast{position:fixed;top:14px;left:50%;transform:translateX(-50%) translateY(-90px);background:#222;color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;z-index:50;transition:.25s;max-width:90%}
 .toast.show{transform:translateX(-50%)}
 </style>
@@ -55,6 +63,29 @@ header p{margin:4px 0 0;font-size:12px;color:#c3c8ce;line-height:1.8}
     <p>کلید مدیر را یک‌بار وارد کنید (روی همین دستگاه ذخیره می‌شود):</p>
     <input class="in" id="keyIn" type="password" placeholder="کلید مدیر">
     <button class="btn" onclick="saveKey()">ورود</button>
+  </div>
+  <div class="sec" id="catBox" style="display:none">
+    <div class="nm">🗂 دسته‌بندی‌ها</div>
+    <div class="meta">دسته‌هایی که اینجا هستند در ثبت محصول و پست کانال به‌صورت دکمه می‌آیند. با تغییر نام، محصول‌های آن دسته هم عوض می‌شوند. حذف دسته، محصول‌ها را پاک نمی‌کند.</div>
+    <div id="catList"></div>
+    <div class="ctl" style="margin-top:8px">
+      <input class="in" id="catNew" type="text" maxlength="60" placeholder="نام دسته‌ی جدید" style="text-align:right">
+      <button onclick="addCat()" style="height:42px;padding:0 14px;border-radius:10px;background:var(--green);color:#fff;border:0;font-weight:700;font-family:inherit">افزودن</button>
+    </div>
+    <button class="btn" id="catSave" onclick="saveCats()">ذخیره دسته‌ها</button>
+  </div>
+  <div class="row" id="contactBox" style="display:none">
+    <div class="nm">🛒 دکمه‌ی ارتباط با ما</div>
+    <div class="meta">این تنظیمات روی دکمه‌ی زیر همه‌ی پست‌های کانال اعمال می‌شود.</div>
+    <div class="lbl">نمایش دکمه</div>
+    <select class="in" id="cBtnOn"><option value="1">نمایش</option><option value="0">مخفی</option></select>
+    <div class="lbl">متن دکمه</div>
+    <input class="in" id="cBtnText" type="text" maxlength="64" placeholder="🛒 ارتباط با ما">
+    <div class="lbl">رنگ دکمه</div>
+    <select class="in" id="cStyle"><option value="">پیش‌فرض (شیشه‌ای)</option><option value="success">سبز</option><option value="primary">آبی</option><option value="danger">قرمز</option></select>
+    <div class="lbl">متن پست ارتباط با ما (داخل کانال)</div>
+    <textarea class="in" id="cMsg" rows="6" style="height:auto;padding:10px;line-height:1.9"></textarea>
+    <button class="btn" id="cSave" onclick="saveContact()">ذخیره تنظیمات ارتباط با ما</button>
   </div>
   <input class="in" id="search" type="search" placeholder="جستجوی محصول..." oninput="draw()" style="margin-bottom:12px">
   <div id="list"></div>
@@ -91,7 +122,7 @@ async function api(body) {
   const r = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign({ key: KEY }, body)),
+    body: JSON.stringify(Object.assign({ key: KEY, tg: (tg && tg.initData) || '' }, body)),
   });
   return r.json();
 }
@@ -102,8 +133,101 @@ function saveKey() {
   load();
 }
 
+let CATS = []; // {name, orig, count}
+
+function drawCats() {
+  $('catList').innerHTML = CATS.length ? CATS.map(function (c, i) {
+    return '<div class="cat">' +
+      '<button onclick="moveCat(' + i + ',-1)"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+      '<button onclick="moveCat(' + i + ',1)"' + (i === CATS.length - 1 ? ' disabled' : '') + '>↓</button>' +
+      '<input class="in" value="' + esc(c.name) + '" oninput="CATS[' + i + '].name=this.value" maxlength="60">' +
+      '<button class="del" onclick="delCat(' + i + ')">🗑</button>' +
+      '</div>';
+  }).join('') : '<div class="meta">هنوز دسته‌ای نیست.</div>';
+}
+
+function moveCat(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= CATS.length) return;
+  const t = CATS[i]; CATS[i] = CATS[j]; CATS[j] = t;
+  drawCats();
+}
+
+function delCat(i) {
+  const c = CATS[i];
+  const msg = c.count ? 'این دسته را از فهرست حذف کنم؟ ' + c.count + ' محصول همچنان این دسته را دارند.' : 'این دسته حذف شود؟';
+  if (!confirm(msg)) return;
+  CATS.splice(i, 1);
+  drawCats();
+}
+
+function addCat() {
+  const v = $('catNew').value.trim();
+  if (!v) return;
+  if (CATS.some(function (c) { return c.name === v; })) { toast('این دسته از قبل هست'); return; }
+  CATS.push({ name: v, orig: null, count: 0 });
+  $('catNew').value = '';
+  drawCats();
+}
+
+async function loadCats() {
+  try {
+    const j = await api({ action: 'catGet' });
+    if (!j.ok) return;
+    CATS = (j.list || []).map(function (n) { return { name: n, orig: n, count: (j.counts || {})[n] || 0 }; });
+    drawCats();
+    $('catBox').style.display = 'block';
+  } catch (e) {}
+}
+
+async function saveCats() {
+  const btn = $('catSave');
+  const names = CATS.map(function (c) { return c.name.trim(); }).filter(Boolean);
+  if (names.some(function (n, i) { return names.indexOf(n) !== i; })) { toast('نام دسته‌ها نباید تکراری باشد'); return; }
+  const renames = {};
+  CATS.forEach(function (c) { if (c.orig && c.name.trim() && c.name.trim() !== c.orig) renames[c.orig] = c.name.trim(); });
+  btn.disabled = true; btn.textContent = 'در حال ذخیره...';
+  try {
+    const j = await api({ action: 'catSave', list: names, renames: renames });
+    if (j.ok) { toast('ذخیره شد' + (j.moved ? '، ' + j.moved + ' محصول به‌روز شد' : '')); loadCats(); }
+    else toast(j.error || 'خطا در ذخیره');
+  } catch (e) { toast('خطای ارتباط با سرور، دوباره تلاش کنید'); }
+  btn.disabled = false; btn.textContent = 'ذخیره دسته‌ها';
+}
+
+async function loadContact() {
+  try {
+    const j = await api({ action: 'contactGet' });
+    if (!j.ok) return;
+    $('cBtnOn').value = j.on ? '1' : '0';
+    $('cBtnText').value = j.text || '';
+    $('cStyle').value = j.style || '';
+    $('cMsg').value = j.msg || '';
+    $('contactBox').style.display = 'block';
+  } catch (e) {}
+}
+
+async function saveContact() {
+  const btn = $('cSave');
+  btn.disabled = true; btn.textContent = 'در حال ذخیره...';
+  try {
+    const j = await api({
+      action: 'contactSave',
+      on: $('cBtnOn').value === '1',
+      text: $('cBtnText').value.trim(),
+      style: $('cStyle').value,
+      msg: $('cMsg').value.trim(),
+    });
+    if (j.ok) toast('ذخیره شد و ' + j.updated + ' پست به‌روز شد');
+    else toast(j.error || 'خطا در ذخیره');
+  } catch (e) {
+    toast('خطای ارتباط با سرور، دوباره تلاش کنید');
+  }
+  btn.disabled = false; btn.textContent = 'ذخیره تنظیمات ارتباط با ما';
+}
+
 async function load() {
-  if (!KEY) { $('loginBox').style.display = 'block'; return; }
+  if (!KEY && !(tg && tg.initData)) { $('loginBox').style.display = 'block'; return; }
   try {
     const j = await api({ action: 'adminProducts' });
     if (!j.ok) {
@@ -116,6 +240,8 @@ async function load() {
     PRODUCTS = j.data;
     $('loginBox').style.display = 'none';
     draw();
+    loadContact();
+    loadCats();
   } catch (e) {
     toast('خطای ارتباط با سرور، دوباره تلاش کنید');
   }
@@ -137,6 +263,7 @@ function draw() {
         '<input class="in" inputmode="numeric" placeholder="قیمت (هزار)" value="' + (c.k !== undefined ? fa(c.k) : '') + '" data-id="' + id + '" data-f="k" oninput="onIn(this)">' +
         '<input class="in stk" inputmode="numeric" placeholder="موجودی" value="' + (c.s !== undefined ? fa(c.s) : '') + '" data-id="' + id + '" data-f="s" oninput="onIn(this)">' +
         '<button data-id="' + id + '" onclick="saveOne(this.dataset.id)"' + (has ? '' : ' disabled') + '>ثبت</button>' +
+        '<button class="del" data-id="' + id + '" onclick="delOne(this.dataset.id)">🗑</button>' +
       '</div>' +
       '<div class="err" id="e-' + id + '">عدد نامعتبر است (قیمت مثلاً 125، موجودی مثلاً 4)</div>' +
     '</div>';
@@ -171,6 +298,23 @@ function updateAll() {
   const n = Object.keys(changes).length;
   $('saveAll').disabled = n === 0;
   $('saveAll').textContent = n ? 'ثبت همه‌ی تغییرها (' + fa(n) + ')' : 'ثبت همه‌ی تغییرها';
+}
+
+async function delOne(id) {
+  const p = PRODUCTS.find(x => x.id === id);
+  if (!confirm('محصول «' + (p ? p.name : '') + '» حذف شود؟\nپست‌های آن در کانال هم پاک می‌شوند. این کار برگشت ندارد.')) return;
+  try {
+    const j = await api({ action: 'adminDeleteProduct', id: id });
+    if (j.ok) {
+      delete changes[id];
+      toast('محصول حذف شد' + (j.removedPosts ? '، ' + j.removedPosts + ' پست کانال پاک شد' : ''));
+      load();
+    } else {
+      toast('حذف نشد، دوباره تلاش کنید');
+    }
+  } catch (e) {
+    toast('خطای ارتباط با سرور');
+  }
 }
 
 function saveOne(id) {
