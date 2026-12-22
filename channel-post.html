@@ -48,6 +48,7 @@ textarea.in{height:auto;min-height:56px;padding:8px 10px;resize:vertical;line-he
 .bottom{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
 .bottom button{width:100%;height:48px;border:0;border-radius:12px;background:var(--dark);color:#fff;font-weight:800;font-size:15px;font-family:inherit}
 .bottom button[disabled]{background:#c9cdd3}
+.postchk{display:flex;align-items:center;gap:8px;font-size:13px;color:#333;margin-bottom:8px}
 .toast{position:fixed;top:14px;left:50%;transform:translateX(-50%) translateY(-90px);background:#222;color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;z-index:50;transition:.25s;max-width:90%}
 .toast.show{transform:translateX(-50%)}
 </style>
@@ -75,7 +76,7 @@ textarea.in{height:auto;min-height:56px;padding:8px 10px;resize:vertical;line-he
   <div id="list"></div>
 </div>
 
-<div class="bottom"><button id="submitBtn" disabled onclick="submitAll()">📤 ثبت همه</button></div>
+<div class="bottom"><label class="postchk"><input type="checkbox" id="postChk" checked> بعد از ثبت، در کانال هم پست شود</label><button id="submitBtn" disabled onclick="submitAll()">📤 ثبت همه</button></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -106,7 +107,7 @@ async function api(body) {
   const r = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign({ key: KEY }, body)),
+    body: JSON.stringify(Object.assign({ key: KEY, tg: (tg && tg.initData) || '' }, body)),
   });
   return r.json();
 }
@@ -118,7 +119,7 @@ function saveKey() {
 }
 
 async function load() {
-  if (!KEY) { $('loginBox').style.display = 'block'; return; }
+  if (!KEY && !(tg && tg.initData)) { $('loginBox').style.display = 'block'; return; }
   try {
     const j = await api({ action: 'adminProducts' });
     if (!j.ok) {
@@ -296,6 +297,7 @@ async function submitAll() {
         category: r.category,
         badge: !!r.badge,
         desc: String(r.desc || '').trim(),
+        post: $('postChk').checked,
       };
       if (r.file) { body.image = await shrink(r.file); body.mime = 'image/jpeg'; }
       if (r.extras.length) {
@@ -303,7 +305,11 @@ async function submitAll() {
         for (const e of r.extras) body.gallery.push(await shrink(e.file));
       }
       const j = await api(body);
-      if (j.ok) { r.done = true; r.state = { ok: true, msg: '✅ ثبت شد' }; ok++; }
+      if (j.ok) {
+        r.done = true;
+        r.state = { ok: true, msg: j.posted ? '✅ ثبت و در کانال پست شد' : (j.postError ? '✅ ثبت شد؛ پست نشد: ' + j.postError : '✅ ثبت شد') };
+        ok++;
+      }
       else { r.state = { ok: false, msg: errText(j.error) }; fail++; }
     } catch (e) {
       r.state = { ok: false, msg: 'خطای ارتباط یا عکس، دوباره تلاش کنید' }; fail++;
